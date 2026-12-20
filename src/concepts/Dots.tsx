@@ -3,7 +3,7 @@ import { seenRecently, touch } from "./seen";
 import { flow, glide, scene } from "./scene";
 
 /**
- * The bootup and the object behind the name. Sampling: for about a second and a half the screen is only
+ * The bootup and the object behind the name. Sampling: for about 1.3 seconds the screen is only
  * dots, appearing at random all over it (loose scatter and a few soft clumps) while a counter runs to 100 (the small readout is the
  * real running mean and spread of a normal sample being drawn). Form: the dots leave one by one, each with its own delay, pace and bowed path, to its own
  * place, into a turning 3D object, and only then does the page arrive on it. After that the object keeps turning,
@@ -20,7 +20,7 @@ import { flow, glide, scene } from "./scene";
  */
 
 const N = 1900, BIG = 56;
-const T_BOOT = 1500, T_FORM = 3000, HOLD = 9000, MORPH = 2800, T_FLOW = 2200;
+const T_BOOT = 1300, T_FORM = 2600, HOLD = 9000, MORPH = 2800, T_FLOW = 2200;
 
 type Dot = { x: number; y: number; s: number; al: number; t0: number; ox: number; oy: number; lx: number; ly: number; fd: number; fs: number; bw: number };
 
@@ -135,9 +135,7 @@ export function Dots({ onReady }: { onReady: () => void }) {
 
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = ink; ctx.strokeStyle = ink;
-      /* on the way in, the whole field turns a little about the centre, so every path curves
-         (no turn at rest, so the dots start spread over the whole screen, not a tilted block) */
-      const turn = Math.sin(Math.PI * p) * .22, ct = Math.cos(turn), st = Math.sin(turn), moving = p > 0 && p < 1 || m > 0 && m < 1 || going;
+      const moving = p > 0 && p < 1 || m > 0 && m < 1 || going;
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i];
         /* each dot switches on at its own moment during the count, a little large, then settles */
@@ -152,7 +150,7 @@ export function Dots({ onReady }: { onReady: () => void }) {
           const f = 3 / (3 + rz2);
           /* from its place in the cloud to its place on the object */
           const hx = d.x * w, hy = (d.y + .05) * h;
-          x = cx + hx * ct - hy * st; y = cy + hx * st + hy * ct;
+          x = cx + hx; y = cy + hy;
           const e = soft(clamp((p - d.fd) / d.fs)), late = e * e * e;
           const ex = cx + rx * R * f, ey = cy + ry * R * f, bow = Math.sin(Math.PI * e) * d.bw;
           const dx = ex - x, dy = ey - y;
