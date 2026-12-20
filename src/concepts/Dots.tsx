@@ -3,9 +3,9 @@ import { seenRecently, touch } from "./seen";
 import { flow, glide, scene } from "./scene";
 
 /**
- * The bootup and the object behind the name. Sampling: for about a second the screen is only
- * dots, appearing at random all over it while a counter runs to 100 (the small readout is the
- * real running mean and spread of a normal sample being drawn). Form: every dot glides at once, each to its own
+ * The bootup and the object behind the name. Sampling: for about a second and a half the screen is only
+ * dots, appearing at random all over it (loose scatter and a few soft clumps) while a counter runs to 100 (the small readout is the
+ * real running mean and spread of a normal sample being drawn). Form: the dots leave one by one, each with its own delay, pace and bowed path, to its own
  * place, into a turning 3D object, and only then does the page arrive on it. After that the object keeps turning,
  * leans toward the pointer, and every few seconds re-forms into the other shape: a knot and
  * a twisted band. It belongs to no project.
@@ -20,15 +20,20 @@ import { flow, glide, scene } from "./scene";
  */
 
 const N = 1900, BIG = 56;
-const T_BOOT = 400, T_FORM = 1300, HOLD = 9000, MORPH = 2800, T_FLOW = 2200;
+const T_BOOT = 1500, T_FORM = 3000, HOLD = 9000, MORPH = 2800, T_FLOW = 2200;
 
-type Dot = { x: number; y: number; s: number; al: number; t0: number; ox: number; oy: number; lx: number; ly: number };
+type Dot = { x: number; y: number; s: number; al: number; t0: number; ox: number; oy: number; lx: number; ly: number; fd: number; fs: number; bw: number };
 
 const rnd = Math.random;
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const clamp = (v: number) => v < 0 ? 0 : v > 1 ? 1 : v;
 /* slow out of rest, slow into place */
 const ease = (t: number) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+/* softer still, for the bootup: a long lift-off and a long settle */
+const soft = (t: number) => t < .5 ? 8 * t ** 4 : 1 - Math.pow(-2 * t + 2, 4) / 2;
+/* the count speeds up and slows down; arrive(k) is when the k-th of the sample (0..1) shows */
+const count = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
+const arrive = (k: number) => Math.acos(1 - 2 * k) / Math.PI;
 
 function shapes(): Float32Array[] {
   const knot = new Float32Array(N * 3), band = new Float32Array(N * 3);
@@ -60,11 +65,18 @@ export function Dots({ onReady }: { onReady: () => void }) {
     for (let i = 0; i < N; i++) { SU[i] = rnd() * 2 - 1; SV[i] = rnd() * 2 - 1; }
     let aS = -1, gS = 0, kS = 0, ph = 0, goal = -1, a0 = 0, t0 = 0;
     const dots: Dot[] = [];
+    /* the sample is not spread evenly: most of it is loose scatter, the rest falls in a few
+       soft clumps whose places change from visit to visit */
+    const clumps = Array.from({ length: 4 + Math.floor(rnd() * 4) }, () => [(rnd() - .5) * .9, (rnd() - .5) * .8, .04 + rnd() * .09]);
     for (let i = 0; i < N + BIG; i++) {
       const a = rnd() * 6.2832, r = 1.8 + rnd() * 6.5;
+      let x = (rnd() - .5) * 1.16, y = (rnd() - .5) * 1.16;
+      if (rnd() < .38) { const c = clumps[Math.floor(rnd() * clumps.length)]; x = c[0] + gauss() * c[2]; y = c[1] + gauss() * c[2] * .8; }
+      /* each dot leaves on its own: a random delay, its own pace, and a path that bows to one side */
+      const fd = rnd() ** 1.4 * .34, fs = Math.max(.4, 1 - fd - rnd() * .18);
       dots.push(i >= N
-        ? { x: Math.cos(a) * r, y: Math.sin(a) * r * .75, s: .45 + rnd() ** 2 * 1.75, al: .3 + rnd() * .6, t0: rnd() * .8, ox: 0, oy: 0, lx: NaN, ly: NaN }
-        : { x: (rnd() - .5) * 1.12, y: (rnd() - .5) * 1.12, s: rnd() < .14 ? 1.9 : 1.2, al: .35 + rnd() * .6, t0: i / N, ox: 0, oy: 0, lx: NaN, ly: NaN });
+        ? { x: Math.cos(a) * r, y: Math.sin(a) * r * .75, s: .45 + rnd() ** 2 * 1.75, al: .3 + rnd() * .6, t0: rnd() * .8, ox: 0, oy: 0, lx: NaN, ly: NaN, fd: 0, fs: 1, bw: 0 }
+        : { x, y, s: rnd() < .14 ? 1.9 : 1.2, al: .35 + rnd() * .6, t0: Math.min(1, Math.max(0, (i + gauss() * 40) / N)), ox: 0, oy: 0, lx: NaN, ly: NaN, fd, fs, bw: gauss() * .22 });
     }
     const mean = new Float32Array(N), sd = new Float32Array(N);
     let sum = 0, sq = 0;
@@ -87,7 +99,7 @@ export function Dots({ onReady }: { onReady: () => void }) {
     const draw = (now: number) => {
       raf = 0;
       if (frame++ % 20 === 0) ink = getComputedStyle(c).color;
-      const el = now - start, b = clamp(el / T_BOOT), p = clamp((el - T_BOOT) / T_FORM), e = ease(p);
+      const el = now - start, b = count(clamp(el / T_BOOT)), p = clamp((el - T_BOOT) / T_FORM);
       /* the name and the rest of the page arrive once the object has formed */
       if (!landed && el >= T_BOOT + T_FORM * .82) { landed = true; hud.current?.classList.add("off"); ready.current(); }
       const small = w < 820, cx = w / 2, cy = h * (small ? .3 : .45), u = Math.min(w, h) * .105;
@@ -125,11 +137,11 @@ export function Dots({ onReady }: { onReady: () => void }) {
       ctx.fillStyle = ink; ctx.strokeStyle = ink;
       /* on the way in, the whole field turns a little about the centre, so every path curves
          (no turn at rest, so the dots start spread over the whole screen, not a tilted block) */
-      const turn = Math.sin(Math.PI * p) * .35, ct = Math.cos(turn), st = Math.sin(turn), late = e * e * e, moving = p > 0 && p < 1 || m > 0 && m < 1 || going;
+      const turn = Math.sin(Math.PI * p) * .22, ct = Math.cos(turn), st = Math.sin(turn), moving = p > 0 && p < 1 || m > 0 && m < 1 || going;
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i];
         /* each dot switches on at its own moment during the count, a little large, then settles */
-        const q = clamp((el - d.t0 * T_BOOT) / 260);
+        const q = clamp((el - (i < N ? arrive(d.t0) : d.t0) * T_BOOT) / 520);
         if (q <= 0) continue;
         let x: number, y: number, s = d.s * (1 + (1 - q) * 1.2), al = d.al * q;
         if (i < N) {
@@ -141,7 +153,10 @@ export function Dots({ onReady }: { onReady: () => void }) {
           /* from its place in the cloud to its place on the object */
           const hx = d.x * w, hy = (d.y + .05) * h;
           x = cx + hx * ct - hy * st; y = cy + hx * st + hy * ct;
-          x += (cx + rx * R * f - x) * e; y += (cy + ry * R * f - y) * e;
+          const e = soft(clamp((p - d.fd) / d.fs)), late = e * e * e;
+          const ex = cx + rx * R * f, ey = cy + ry * R * f, bow = Math.sin(Math.PI * e) * d.bw;
+          const dx = ex - x, dy = ey - y;
+          x += dx * e - dy * bow; y += dy * e + dx * bow;
           /* it keeps its own size and brightness for the trip; depth only shows once it is nearly home */
           s *= 1 + (f * 1.15 - 1.1) * late; al *= (1 + ((.25 + .75 * clamp(.5 - rz2 * .6)) - 1) * late) * (1 - .2 * late);
           if (aS > 0) {
